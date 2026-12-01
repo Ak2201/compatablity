@@ -3,7 +3,7 @@ import { QUESTIONS as COUPLE_Q, DIMENSIONS as COUPLE_D, LIKERT, validateQuestion
 import { FRIEND_QUESTIONS, FRIEND_DIMENSIONS, validateFriendQuestions } from './friend-questions.js';
 import { computeFriendshipReport } from './friend-psychology.js';
 import { CONFIG_READY } from './config.js';
-import { ensureAuth, currentUid, sendMagicLink, signOut, anonymousUserId, attachEmail } from './supabase.js';
+import { ensureAuth, currentUid, signInOrCreate, signOut, anonymousUserId, attachEmail } from './supabase.js';
 import { createSession, previewSession, joinSession, watchSession, cleanCode, linkFor,
   loadMyAnswers, saveMyAnswers, submitAnswers, loadAllAnswers,
   getProfile, saveProfile, listMySessions, loadLatestLockedAnswers, listRevealedPairs, hideSession } from './session.js';
@@ -16,7 +16,7 @@ import { buildInsights } from './insights.js';
 import { renderDashboard as renderResultsDashboard } from './dashboard.js';
 import { startHome } from './home-flow.js';
 import { navSet, navRoot, navBack, onNavChange } from './nav.js';
-import { renderLogin, renderCheckEmail, renderProfile, renderDashboard } from './account.js';
+import { renderLogin, renderProfile, renderDashboard } from './account.js';
 
 validateQuestions();
 validateFriendQuestions();
@@ -218,7 +218,7 @@ function renderSetup() {
       <p class="lead">This app needs a Supabase project before people can sign in.</p>
       <ol class="steps">
         <li><span class="n">1</span><span>Copy the Project URL and anon key into <code>public/js/config.js</code>.</span></li>
-        <li><span class="n">2</span><span>Turn on <b>Authentication → Email</b> with magic links.</span></li>
+        <li><span class="n">2</span><span>Turn on <b>Authentication → Providers → Email</b> with password sign-in, and turn <b>off</b> "Confirm email". The password is the person's email.</span></li>
         <li><span class="n">3</span><span>Run the SQL files in <code>supabase/migrations/</code> in order.</span></li>
       </ol>
     </section>`);
@@ -230,13 +230,9 @@ function renderLoginScreen(notice) {
   state.screen = 'login';
   renderLogin(app, {
     notice,
-    onSendLink: async (address) => {
-      await sendMagicLink(address);
-      renderCheckEmail(app, {
-        email: address,
-        onBack: () => renderLoginScreen(),
-        onResend: () => sendMagicLink(address),
-      });
+    onContinue: async (address) => {
+      await signInOrCreate(address);
+      await routeSignedIn();
     },
   });
 }
@@ -790,14 +786,14 @@ function renderKeepSessions() {
     <section class="card hero">
       <div class="heart" aria-hidden="true">♡</div>
       <h1>Keep your sessions</h1>
-      <p class="lead">Your sessions and answers are saved to this browser's account. Add your email, so you can sign in from any browser later. Your data stays exactly where it is.</p>
+      <p class="lead">Your sessions and answers are saved to this browser's account. Add your email, so you can sign in from any browser later. Your data stays exactly where it is. Your password will be the same email.</p>
       <label class="field" for="keep-email">Your email</label>
       <input id="keep-email" class="text" type="email" autocomplete="email" inputmode="email" placeholder="you@example.com">
       <p class="ref-note" id="keep-note" role="status" aria-live="polite"></p>
       <div class="btn-row stack">
-        <button class="btn btn-primary" id="keep-send" disabled>Send confirmation link</button>
+        <button class="btn btn-primary" id="keep-send" disabled>Keep my sessions</button>
       </div>
-      <p class="ref-note">Opening the link from your email confirms it. Use the same browser to finish this step.</p>
+      <p class="ref-note">Use the same browser to finish this step.</p>
     </section>`);
 
   const input = document.getElementById('keep-email');
@@ -812,15 +808,15 @@ function renderKeepSessions() {
     note.textContent = '';
     try {
       await attachEmail(input.value.trim());
-      note.textContent = `We sent a link to ${input.value.trim()}. Open it to finish.`;
-      send.textContent = 'Link sent';
+      note.textContent = `Saved. Sign in with ${input.value.trim()} as both email and password.`;
+      send.textContent = 'Saved';
     } catch (err) {
       console.error(err);
       send.disabled = false;
-      send.textContent = 'Send confirmation link';
+      send.textContent = 'Keep my sessions';
       note.textContent = /already|registered|exists/i.test(err.message || '')
         ? 'That email is already used by another account. Use a different email.'
-        : 'We could not send the link. Check the email and try again.';
+        : 'We could not save that email. Check it and try again.';
     }
   });
   input.focus();
@@ -830,7 +826,7 @@ function renderKeepSessions() {
 async function boot() {
   if (!CONFIG_READY) return renderSetup();
 
-  // A join link is kept across the email round trip, because the magic link returns to the bare address.
+  // A join link is kept while the person signs in, in case the page reloads on the way.
   const fromUrl = cleanCode(new URLSearchParams(location.search).get('join'));
   if (fromUrl) storePendingJoin(fromUrl);
 

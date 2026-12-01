@@ -16,7 +16,7 @@ Two people create one link, answer questions separately, and see their answers t
 ## One-time Supabase setup
 
 1. Create a Supabase project.
-2. **Authentication → Sign In / Providers → Allow anonymous sign-ins** (on).
+2. **Authentication → Providers → Email:** turn on email with password sign-in, and turn **off** "Confirm email". Sign-in is email plus a password that is the same email, so no link is sent. Anyone who knows an email can sign in as that person, so this rule suits a private trial only.
 3. Open **SQL Editor**, paste `supabase/migrations/0001_couples_init.sql`, and run it.
 4. **Project Settings → API:** copy the Project URL and the `anon` public key into `public/js/config.js`.
 

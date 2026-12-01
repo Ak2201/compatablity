@@ -1,4 +1,4 @@
-// Supabase client and email sign-in (magic link). Sign-in works in any browser, so data follows the person.
+// Supabase client and email sign-in (email + password, where the password is the email). Works in any browser.
 // supabase-js pinned to 2.45.4, loaded from jsdelivr (an allowed CDN).
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/+esm';
 import { SUPABASE_URL, SUPABASE_ANON_KEY, CONFIG_READY } from './config.js';
@@ -26,13 +26,30 @@ export async function ensureAuth() {
   return null;
 }
 
-// Sends a one-time sign-in link to the email. Clicking it signs the person in on any device.
-export async function sendMagicLink(address) {
-  const { error } = await supabase.auth.signInWithOtp({
-    email: address,
-    options: { emailRedirectTo: location.origin + location.pathname },
-  });
-  if (error) throw error;
+// The app's sign-in rule: the password is the email address itself (trimmed, lower case).
+const normalise = (address) => String(address || '').trim().toLowerCase();
+
+// Signs in with email and password (password = email). If no account exists yet, creates one.
+// Returns the signed-in user.
+export async function signInOrCreate(address) {
+  const email = normalise(address);
+  const password = email;
+  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+  if (!error && data?.user) return data.user;
+  if (error && !/invalid login credentials/i.test(error.message || '')) throw error;
+
+  // Wrong password or no account. Try to create the account with the same rule.
+  const { data: created, error: createError } = await supabase.auth.signUp({ email, password });
+  if (createError) {
+    if (/already (been )?registered|already exists|user already/i.test(createError.message || '')) {
+      throw new Error('This email already has an account with a different password. Use the password you set before, or contact the app owner.');
+    }
+    throw createError;
+  }
+  if (!created?.session) {
+    throw new Error('Your account was created but needs email confirmation. Turn off "Confirm email" in Supabase under Authentication, then Providers, then Email.');
+  }
+  return created.user;
 }
 
 // If this browser holds an anonymous account (created before email sign-in), returns its id. Otherwise null.
@@ -42,13 +59,11 @@ export async function anonymousUserId() {
   return user && user.is_anonymous ? user.id : null;
 }
 
-// Attaches an email to the current anonymous account. The same account id keeps its sessions and answers.
-// Supabase sends a confirmation link; opening it signs the person in as a normal email account.
+// Attaches an email and the matching password (= email) to the current anonymous account.
+// The same account id keeps its sessions and answers.
 export async function attachEmail(address) {
-  const { error } = await supabase.auth.updateUser(
-    { email: address },
-    { emailRedirectTo: location.origin + location.pathname },
-  );
+  const email = normalise(address);
+  const { error } = await supabase.auth.updateUser({ email, password: email });
   if (error) throw error;
 }
 

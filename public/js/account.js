@@ -2,7 +2,6 @@
 // Each render function fills `el`, wires its own listeners, and reports back through callbacks.
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const RESEND_COOLDOWN = 30;
 
 const GENDER_LABEL = { male: 'Male', female: 'Female' };
 
@@ -72,25 +71,26 @@ async function runBusy(btn, busyLabel, fn, errNode) {
 }
 
 /* ---------- Sign in ---------- */
-export function renderLogin(el, { onSendLink, notice } = {}) {
+// One step: the email is the account, and the password is the same email. A new email creates the account.
+export function renderLogin(el, { onContinue, notice } = {}) {
   el.innerHTML = `
     <div class="ac">
       <section class="card ac-panel">
         <div class="ac-head">
           <div class="ac-badge">${ICON.mail}</div>
           <h1>Sign in to continue</h1>
-          <p class="lead">We will email you a one-time link. No password needed.</p>
+          <p class="lead">Enter your email. It is also your password, so there is nothing else to remember.</p>
         </div>
         ${notice ? `<p class="ac-notice" role="status">${ICON.info}<span>${esc(notice)}</span></p>` : ''}
         <form class="ac-form" novalidate>
           <div class="ac-field">
             <label class="field" for="ac-email">Your email</label>
             <input class="text" id="ac-email" name="email" type="email" autocomplete="email" inputmode="email"
-              autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="send"
+              autocapitalize="none" autocorrect="off" spellcheck="false" enterkeyhint="go"
               placeholder="you@example.com" required aria-describedby="ac-login-error">
           </div>
           <p class="ac-error" id="ac-login-error" role="alert" aria-live="assertive"></p>
-          <button class="btn btn-primary" type="submit" disabled>Send me a link</button>
+          <button class="btn btn-primary" type="submit" disabled>Continue</button>
         </form>
       </section>
     </div>`;
@@ -110,76 +110,12 @@ export function renderLogin(el, { onSendLink, notice } = {}) {
     if (busy || !valid()) return;
     busy = true;
     const email = input.value.trim();
-    await runBusy(btn, 'Sending…', () => onSendLink?.(email), error);
+    await runBusy(btn, 'Signing in…', () => onContinue?.(email), error);
     busy = false;
     if (btn.isConnected) sync();
   });
+  input.focus();
   sync();
-}
-
-/* ---------- Check your email ---------- */
-export function renderCheckEmail(el, { email, onBack, onResend } = {}) {
-  el.innerHTML = `
-    <div class="ac">
-      <section class="card ac-panel">
-        <div class="ac-head">
-          <div class="ac-badge">${ICON.sent}</div>
-          <h1>Check your email</h1>
-          <p class="lead">We sent a sign-in link to</p>
-          <p class="ac-email">${esc(email)}</p>
-          <p class="lead">Open the link on this device or any device. It signs you in.</p>
-        </div>
-        <div class="ac-form">
-          <p class="ac-ok" data-ok role="status" aria-live="polite"></p>
-          <p class="ac-error" data-error role="alert" aria-live="assertive"></p>
-          <div class="btn-row">
-            <button class="btn btn-ghost" type="button" data-back>Use a different email</button>
-            <button class="btn btn-ghost" type="button" data-resend>Resend the link</button>
-          </div>
-          <p class="ac-help" style="text-align:center">Nothing yet? It can take a minute. Check your spam folder too.</p>
-        </div>
-      </section>
-    </div>`;
-
-  const resend = el.querySelector('[data-resend]');
-  const ok = el.querySelector('[data-ok]');
-  const error = el.querySelector('[data-error]');
-  let timer = null;
-
-  const stop = () => { if (timer) { clearInterval(timer); timer = null; } };
-  const idle = () => { resend.disabled = false; resend.textContent = 'Resend the link'; };
-  const startCooldown = () => {
-    stop();
-    let left = RESEND_COOLDOWN;
-    const paint = () => {
-      resend.innerHTML = `Resend in <span class="ac-count">${left}s</span>`;
-      resend.setAttribute('aria-label', `Resend the link, available in ${left} seconds`);
-    };
-    resend.disabled = true;
-    paint();
-    timer = setInterval(() => {
-      if (!resend.isConnected) return stop();
-      left -= 1;
-      if (left <= 0) { stop(); resend.removeAttribute('aria-label'); idle(); } else paint();
-    }, 1000);
-  };
-
-  el.querySelector('[data-back]').addEventListener('click', () => { stop(); onBack?.(); });
-  resend.addEventListener('click', async () => {
-    if (resend.disabled) return;
-    ok.innerHTML = '';
-    const done = await runBusy(resend, 'Sending…', () => onResend?.(), error);
-    if (!resend.isConnected) return;
-    if (done) {
-      ok.innerHTML = `${ICON.check}<span>A new link is on its way.</span>`;
-      startCooldown();
-    } else {
-      idle();
-    }
-  });
-
-  // A link has just been sent, so the first resend waits out the cooldown too.
-  startCooldown();
 }
 
 /* ---------- Profile ---------- */
