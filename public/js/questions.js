@@ -19,6 +19,10 @@
 //   source     'pdf' or 'draft' (for the reviewer)
 //
 // `rule` on each dimension is documentation for the reviewer; scoring is in psychology.js.
+// Rule 'intimate' (the Intimate sections, in intimate-questions.js) is reported per area and never
+// changes the overall couple score.
+
+import { INTIMATE_DIMENSIONS, INTIMATE_QUESTIONS } from './intimate-questions.js';
 
 export const LIKERT = [
   { value: 1, label: 'Strongly disagree' },
@@ -46,6 +50,7 @@ export const DIMENSIONS = {
   decisions:     { title: 'Decisions',              area: 'Extra: decisions',      rule: 'complementary', blurb: 'How you make choices together.' },
   dealbreakers:  { title: 'Non-negotiables',        area: 'Extra: non-negotiables', rule: 'dealbreaker',  blurb: 'Things you may not be able to compromise on.' },
   intimacy:      { title: 'Intimacy',               area: 'Intimacy',              rule: 'complementary', blurb: 'How you think about closeness, desire, consent and comfort. Answer honestly, and use Not applicable for anything you would rather skip.' },
+  ...INTIMATE_DIMENSIONS,
   reflection:    { title: 'Reflection',             area: 'Answer these too',      rule: 'none',          blurb: 'Open questions. Shared only after the reveal.' },
 };
 
@@ -311,6 +316,9 @@ export const QUESTIONS = [
   likert('intimacy.past', 'intimacy', 'I can talk about past experiences when it matters to a partner.', 'draft'),
   likert('intimacy.reassure', 'intimacy', 'I need reassurance that I am desired, not only that I am loved.', 'draft'),
   scale('intimacy.comfort', 'intimacy', 'How comfortable are you talking about sex with a partner?', 'Very uncomfortable', 'Completely at ease', 'draft'),
+
+  // ---- Intimate sections (71) — adults only, answered privately. See intimate-questions.js ----
+  ...INTIMATE_QUESTIONS,
 
   // ---- Reflection (10) — open text, shared only after the reveal ----
   text('ref.great_week', 'What does a great week in your life look like right now?'),

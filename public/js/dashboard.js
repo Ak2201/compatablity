@@ -42,6 +42,9 @@ const STATUS = {
   'both-high': { label: 'Both high stress', tone: 'amber' },
   different: { label: 'A difference', tone: 'plum' },
   note: { label: 'Note', tone: 'neutral' },
+  explore: { label: 'Explore together', tone: 'neutral' },
+  limit: { label: 'Hard limit', tone: 'plum' },
+  avoid: { label: 'Both no', tone: 'sage' },
 };
 
 const LIKELIHOOD = {

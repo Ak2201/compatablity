@@ -94,7 +94,14 @@ const NOTES = {
   shared: 'You both see this as a non-negotiable.',
   bothNo: 'Neither of you needs this as a dealbreaker.',
   talk: 'One of you says yes and the other no.',
+  intimateShared: 'You both want this.',
+  explore: 'You differ, or you are both still open. Talk about what each of you means.',
+  limit: 'One of you has a hard limit here. Respect it, and do not push.',
+  avoid: 'Neither of you wants this. That is a clear match.',
 };
+
+const INTIMATE_RESPONSE_VALUES = new Set(['love', 'like', 'maybe', 'no', 'limit']);
+const INTIMATE_YES = new Set(['love', 'like']);
 
 const STRENGTH_TEXT = {
   similarity: (t) => `Most of your answers on ${t.toLowerCase()} line up.`,
@@ -215,6 +222,34 @@ function classify(rule, q, a, b) {
       }
       return null;
     }
+    case 'intimate': {
+      // Prefer not to say (skip) is never scored, and never shown to the other person.
+      if (a === 'skip' || b === 'skip') return null;
+      if (numeric) {
+        const d = Math.abs(a - b);
+        const status = d <= 1 ? 'shared' : d >= 3 ? 'talk' : 'explore';
+        return { status, note: NOTES[status] || '' };
+      }
+      if (q.type === 'choice' && INTIMATE_RESPONSE_VALUES.has(a) && INTIMATE_RESPONSE_VALUES.has(b)) {
+        if (a === 'limit' || b === 'limit') {
+          return a === 'limit' && b === 'limit'
+            ? { status: 'avoid', note: NOTES.avoid }
+            : { status: 'limit', note: NOTES.limit };
+        }
+        if (a === 'no' && b === 'no') return { status: 'avoid', note: NOTES.avoid };
+        if (a === 'no' || b === 'no') return { status: 'talk', note: NOTES.talk };
+        const bothYes = INTIMATE_YES.has(a) && INTIMATE_YES.has(b);
+        return bothYes
+          ? { status: 'shared', note: NOTES.intimateShared }
+          : { status: 'explore', note: NOTES.explore };
+      }
+      if (q.type === 'choice') {
+        return same
+          ? { status: 'match', note: '' }
+          : { status: 'explore', note: NOTES.explore };
+      }
+      return null;
+    }
     case 'attachment':
       return { status: 'note', note: NOTES.attachment };
     case 'dealbreaker': {
@@ -271,6 +306,9 @@ function buildArea(key, A, B) {
     }
     if (dim.rule === 'conflict' && i.status === 'both-high' && HORSEMEN.includes(i.id)) {
       flags.push({ level: 'caution', text: `You both score high on: ${i.text}. Pick one habit to watch together.` });
+    }
+    if (dim.rule === 'intimate' && i.status === 'limit') {
+      flags.push({ level: 'caution', text: `One of you has a hard limit on: ${i.text}. Respect it.` });
     }
   }
 
