@@ -403,6 +403,7 @@ export function renderHome(el, opts = {}) {
   const status = { couple: opts.profileStatus?.couple || 'empty', friendship: opts.profileStatus?.friendship || 'empty' };
   let myCode = clean(opts.code ?? profile?.code) || clean(conns.find((c) => !c.accepted && !connExpired(c) && c.code)?.code);
   let myLink = clean(opts.link);
+  if (opts.tab && TABS.some((t) => t.key === opts.tab)) homeState.tab = opts.tab;
   if (!TABS.some((t) => t.key === homeState.tab)) homeState.tab = 'rankings';
 
   const nickOf = (id) => clean(conns.find((c) => String(c.id) === String(id))?.nickname);
@@ -412,7 +413,7 @@ export function renderHome(el, opts = {}) {
   const unread = () => notes.filter((n) => !n.read).length;
 
   el.innerHTML = `
-    <div class="ds ds-home">
+    <div class="ds ds-home${opts.onlyTab ? ' ds-only' : ''}">
       <header class="ds-header">
         <div class="ds-grow">
           <p class="ds-eyebrow">Your space</p>

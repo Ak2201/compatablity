@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Shell preview (mock data)</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../public/css/design.css">
+  <link rel="stylesheet" href="../public/css/styles.css">
+  <link rel="stylesheet" href="../public/css/shell.css">
+</head>
+<body>
+  <header class="topbar"><div class="brand"><span class="brand-mark" aria-hidden="true">♡</span><span>Compatibility</span></div></header>
+  <main id="app" class="container"></main>
+  <nav class="tabbar" id="tabbar" aria-label="Main sections" hidden></nav>
+  <script type="module">
+    // Mock data only. Renders the shell screens without a Supabase session.
+    import { mountTabbar, setTabbar, renderTogether, renderQuestions, renderMemories, renderChat } from '../public/js/shell.js';
+    const app = document.getElementById('app');
+    const online = new Set(['c1']);
+    const conns = [
+      { id: 'c1', code: 'AAA', partnerName: 'Maya', nickname: null },
+      { id: 'c2', code: 'BBB', partnerName: 'Sam', nickname: 'Sam (work)' },
+    ];
+    const show = {
+      home: () => renderTogether(app, { name: 'Arun', connections: conns, pending: [{ id: 'p1' }], online: (id) => online.has(id), onOpen() {}, onInvite() {}, onScores() {}, onShareToggle() {} }),
+      questions: () => renderQuestions(app, { statuses: { couple: 'partial', friendship: 'empty', self: 'done', wellbeing: 'empty' }, onOpen() {} }),
+      memories: () => renderMemories(app, { snapshots: [{ label: 'Monthly check-in', created_at: '2026-11-02T10:00:00Z', bank: 'couple' }, { label: 'First result', created_at: '2026-09-14T10:00:00Z', bank: 'friendship' }] }),
+      chat: () => renderChat(app),
+      me: () => { app.innerHTML = '<div class="sh"><header class="sh-hero"><p class="sh-eyebrow">Me</p><h1>Your profile</h1></header></div>'; },
+    };
+    mountTabbar((key) => { setTabbar(true, key); show[key](); });
+    setTabbar(true, 'home');
+    show.home();
+  </script>
+</body>
+</html>

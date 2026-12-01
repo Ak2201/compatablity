@@ -17,6 +17,8 @@ import { renderDashboard as renderResultsDashboard } from './dashboard.js';
 import { startHome } from './home-flow.js';
 import { navSet, navRoot, navBack, onNavChange } from './nav.js';
 import { renderLogin, renderProfile, renderDashboard } from './account.js';
+import { stopPresence } from './presence.js';
+import { setTabbar } from './shell.js';
 
 validateQuestions();
 validateFriendQuestions();
@@ -238,6 +240,8 @@ function renderLoginScreen(notice) {
 }
 
 async function doSignOut() {
+  stopPresence();
+  setTabbar(false);
   try { await signOut(); } catch (err) { console.error(err); }
   if (state.unsub) state.unsub();
   state.unsub = null;

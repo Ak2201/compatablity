@@ -20,6 +20,8 @@ import { renderSelfEditor, renderSelfReport } from './self-screens.js';
 import { selfProfile, compareSelf } from './self-profile.js';
 import { renderWellbeingEditor, renderWellbeingView } from './wellbeing-screens.js';
 import { wellbeingSummary } from './wellbeing-profile.js';
+import { mountTabbar, setTabbar, renderTogether, renderQuestions, renderMemories, renderChat, presenceShared, paintPresence } from './shell.js';
+import { syncPresence, setSharePresence, isOnline } from './presence.js';
 
 const BANK_QUESTIONS = { couple: QUESTIONS, friendship: FRIEND_QUESTIONS };
 
@@ -169,15 +171,90 @@ function maybeNewQuestionsDialog(data) {
   });
 }
 
+// Home is the Together tab. Other callers (after accepting, creating an invite) land here too.
 export async function showHome(extra = {}) {
-  navRoot('home', () => showHome());
+  return showTab('home', extra);
+}
+
+// The five tabs. Each one is a navigation root, so Back never leaves the tab you are on.
+export async function showTab(key = 'home', extra = {}) {
+  navRoot(`tab:${key}`, () => showTab(key));
+  mountTabbar(onTabTap);
+  setTabbar(true, key);
+  let data;
+  try {
+    data = await load();
+  } catch (err) {
+    console.error(err);
+    ctx.el.innerHTML = `<section class="card"><p class="lead">We could not load this yet. Check your connection and try again.</p><div class="btn-row"><button class="btn btn-primary" id="tab-retry">Try again</button></div></section>`;
+    ctx.el.querySelector('#tab-retry')?.addEventListener('click', () => showTab(key, extra));
+    return;
+  }
+
+  if (key === 'home') {
+    const accepted = data.conns.filter((c) => c.accepted);
+    const pending = data.conns.filter((c) => !c.accepted && !c.cancelled);
+    renderTogether(ctx.el, {
+      name: ctx.profile?.display_name,
+      connections: accepted,
+      pending,
+      online: isOnline,
+      onOpen: (id) => showPair(id),
+      onInvite: () => showPanel('people', extra),
+      onScores: () => showPanel('rankings'),
+      onShareToggle: (on) => setSharePresence(on),
+    });
+    syncPresence(data.uid, accepted, (id, on) => paintPresence(id, on), { shareMe: presenceShared() });
+    maybeNewQuestionsDialog(data);
+    return;
+  }
+
+  if (key === 'chat') return renderChat(ctx.el);
+
+  if (key === 'questions') {
+    return renderQuestions(ctx.el, {
+      statuses: {
+        couple: bankStatus(data.mine.couple, 'couple'),
+        friendship: bankStatus(data.mine.friendship, 'friendship'),
+        self: data.mine.self ? 'partial' : 'empty',
+        wellbeing: data.mine.wellbeing ? 'partial' : 'empty',
+      },
+      onOpen: (bank) => {
+        if (bank === 'self') return showSelfEditor();
+        if (bank === 'wellbeing') return showWellbeing();
+        return showEditor(bank);
+      },
+    });
+  }
+
+  if (key === 'memories') {
+    let snapshots = [];
+    try {
+      const [c, f] = await Promise.all([listSnapshots(data.uid, 'couple'), listSnapshots(data.uid, 'friendship')]);
+      snapshots = [...c.map((s) => ({ ...s, bank: 'couple' })), ...f.map((s) => ({ ...s, bank: 'friendship' }))]
+        .sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+    } catch (err) { console.error(err); }
+    return renderMemories(ctx.el, { snapshots });
+  }
+
+  // Me: profile, self-test, wellbeing, guides and data controls, shown without the inner tab strip.
+  return renderHome(ctx.el, homeOptions(data, { ...extra, tab: 'me', onlyTab: true }));
+}
+
+function onTabTap(key) {
+  showTab(key);
+}
+
+// Scores and invitations, opened from Home. Back returns to Home.
+async function showPanel(tab, extra = {}) {
+  navSet(`panel:${tab}`, () => showPanel(tab, extra));
+  setTabbar(true, 'home');
   const data = await load();
-  renderHome(ctx.el, homeOptions(data, extra));
-  maybeNewQuestionsDialog(data);
-  // The self-test, the private check-in, the psychology guide and older sessions live on the Me tab.
+  renderHome(ctx.el, homeOptions(data, { ...extra, tab, onlyTab: true }));
 }
 
 function showEditor(bank) {
+  setTabbar(false);
   navSet('editor-' + bank, () => showEditor(bank));
   const answers = cache?.mine?.[bank] || {};
   renderProfileEditor(ctx.el, {
@@ -193,6 +270,7 @@ function showEditor(bank) {
 }
 
 async function showPair(id) {
+  setTabbar(false);
   navSet('pair-' + id, () => showPair(id));
   const data = cache || await load();
   const conn = data.conns.find((c) => c.id === id);
@@ -246,6 +324,7 @@ async function showPair(id) {
 }
 
 async function showPsychology() {
+  setTabbar(false);
   navSet('psychology', () => showPsychology());
   const data = cache || await load();
   const history = [];
@@ -280,6 +359,7 @@ async function showPsychology() {
 
 // ---------- private wellbeing check-in (never shared with connections) ----------
 function showWellbeing() {
+  setTabbar(false);
   navSet('wellbeing', () => showWellbeing());
   const answers = cache?.mine?.wellbeing || {};
   const saveAnswers = (next) => {
@@ -302,6 +382,7 @@ function showWellbeing() {
 
 // ---------- personal self-test ----------
 function showSelfEditor() {
+  setTabbar(false);
   navSet('self-editor', () => showSelfEditor());
   const answers = cache?.mine?.self || {};
   renderSelfEditor(ctx.el, {
@@ -316,6 +397,7 @@ function showSelfEditor() {
 }
 
 async function showSelfReport() {
+  setTabbar(false);
   navSet('self-report', () => showSelfReport());
   const data = cache || await load();
   const mine = data.mine.self || {};
@@ -362,6 +444,7 @@ export async function startHome(el, options) {
 
 // The page a new person lands on after signing in from an invite link: who invited them, then Accept.
 async function showAcceptPage(code) {
+  setTabbar(false);
   navRoot('accept', () => showAcceptPage(code));
   let preview;
   try {
