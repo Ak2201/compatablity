@@ -24,7 +24,7 @@ import { mountTabbar, setTabbar, renderTogether, renderQuestions, renderMemories
 import { syncPresence, setSharePresence, isOnline } from './presence.js';
 import { renderPlay, render18Gate, renderRound } from './games/games-screens.js';
 import { GAMES } from './games/games.js';
-import { confirmAdult, startGameRound, getGameRound, submitGameAnswers, endGameRound, listOpenRounds, watchGame, unwatchGame, announceChanged } from './games/games-api.js';
+import { confirmAdult, startGameRound, getGameRound, submitGameAnswers, endGameRound, listOpenRounds, listRecentRounds, getGameConsent, watchGame, unwatchGame, announceChanged } from './games/games-api.js';
 
 const BANK_QUESTIONS = { couple: QUESTIONS, friendship: FRIEND_QUESTIONS };
 
@@ -254,9 +254,11 @@ let liveRound = null;   // { connectionId, gameKey, roundId } for the round on s
 const looksLikeConsentError = (err) => /consent|adult|not_confirmed/i.test(String(err?.message || err?.details || ''));
 const partnerNotConfirmed = (err) => /partner_not_confirmed/i.test(String(err?.message || err?.details || ''));
 
-function showPlay(data) {
+async function showPlay(data) {
   unwatchGame();
   liveRound = null;
+  // Ask the server, so the gate is not shown again after a reload.
+  adultConfirmed = await getGameConsent().catch((err) => { console.error(err); return false; });
   if (!adultConfirmed) {
     setTabbar(true, 'play');
     return render18Gate(ctx.el, {
@@ -269,7 +271,19 @@ function showPlay(data) {
     });
   }
   const accepted = data.conns.filter((c) => c.accepted);
-  renderPlay(ctx.el, { connections: accepted, onOpen: (id, game) => openRound(id, game) });
+  const recent = {};
+  await Promise.all(accepted.map(async (c) => {
+    try { recent[c.id] = await listRecentRounds(c.id); } catch (err) { console.error(err); recent[c.id] = []; }
+  }));
+  renderPlay(ctx.el, {
+    connections: accepted,
+    recent,
+    onOpen: (id, game) => openRound(id, game),
+    onOpenRound: (connectionId, gameKey, roundId) => {
+      setTabbar(false);
+      return enterRound(connectionId, gameKey, roundId);
+    },
+  });
 }
 
 async function openRound(connectionId, gameKey) {
@@ -293,7 +307,11 @@ async function openRound(connectionId, gameKey) {
     ctx.el.querySelector('#round-retry')?.addEventListener('click', () => openRound(connectionId, gameKey));
     return;
   }
-  const roundId = started.round_id;
+  return enterRound(connectionId, gameKey, started.round_id);
+}
+
+// Opens a round (open or revealed) and keeps it live while it is on screen.
+async function enterRound(connectionId, gameKey, roundId) {
   liveRound = { connectionId: String(connectionId), gameKey, roundId };
   watchGame(connectionId, async (changedId) => {
     if (!liveRound) return;

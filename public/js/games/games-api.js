@@ -46,6 +46,20 @@ export async function listOpenRounds(connectionId) {
   return data || [];
 }
 
+// The latest rounds for a connection (open, revealed or ended), newest first.
+export async function listRecentRounds(connectionId) {
+  const { data, error } = await supabase.rpc('list_recent_rounds', { p_connection: connectionId });
+  if (error) throw error;
+  return data || [];
+}
+
+// True when the signed-in person has already confirmed 18+ (survives a reload).
+export async function getGameConsent() {
+  const { data, error } = await supabase.rpc('get_game_consent');
+  if (error) throw error;
+  return data === true;
+}
+
 /* ---------- realtime: one active game channel at a time ---------- */
 let active = null;   // { connectionId, channel }
 

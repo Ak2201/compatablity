@@ -69,7 +69,15 @@ export function render18Gate(el, { onConfirm, onBack }) {
 
 /* ---------- Play: pick a game with a connection ---------- */
 // connections: accepted ones ({ id, partnerName, nickname }). onOpen(connectionId, gameKey).
-export function renderPlay(el, { connections = [], onOpen }) {
+const ROUND_STATUS = {
+  open: 'In progress',
+  revealed: 'Answers ready',
+  ended: 'Ended',
+};
+
+// recent: { [connectionId]: rounds[] } from list_recent_rounds, newest first.
+// onOpen(connectionId, gameKey) starts a new round. onOpenRound(connectionId, gameKey, roundId) opens one.
+export function renderPlay(el, { connections = [], recent = {}, onOpen, onOpenRound }) {
   el.innerHTML = `
     <div class="sh sh-game">
       <header class="sh-hero">
@@ -79,14 +87,29 @@ export function renderPlay(el, { connections = [], onOpen }) {
       </header>
       ${connections.length ? `
         <ul class="sh-list">
-          ${connections.map((c) => `
+          ${connections.map((c) => {
+            const rounds = recent[c.id] || [];
+            return `
             <li class="sh-game-row">
               <p class="sh-h3">${esc(c.nickname || c.partnerName || 'Partner')}</p>
               <div class="sh-game-pick">
                 ${Object.keys(GAMES).map((key) => `
                   <button class="sh-btn" type="button" data-open="${esc(c.id)}" data-game="${esc(key)}">${esc(GAMES[key].title)}</button>`).join('')}
               </div>
-            </li>`).join('')}
+              ${rounds.length ? `
+                <p class="sh-small">Recent rounds</p>
+                <ul class="sh-list">
+                  ${rounds.map((r) => `
+                    <li>
+                      <button class="sh-btn sh-round-row" type="button"
+                        data-round="${esc(r.id)}" data-conn="${esc(c.id)}" data-game="${esc(r.game)}">
+                        <span>${esc(GAMES[r.game]?.title || r.game)} · Round ${esc(r.round_no)}</span>
+                        <span class="sh-small">${esc(ROUND_STATUS[r.status] || r.status)}</span>
+                      </button>
+                    </li>`).join('')}
+                </ul>` : ''}
+            </li>`;
+          }).join('')}
         </ul>` : `
         <div class="sh-empty">
           <p>Connect with a partner to play together here.</p>
@@ -95,6 +118,9 @@ export function renderPlay(el, { connections = [], onOpen }) {
 
   el.querySelectorAll('[data-open]').forEach((b) => {
     b.addEventListener('click', () => onOpen?.(b.dataset.open, b.dataset.game));
+  });
+  el.querySelectorAll('[data-round]').forEach((b) => {
+    b.addEventListener('click', () => onOpenRound?.(b.dataset.conn, b.dataset.game, b.dataset.round));
   });
 }
 
