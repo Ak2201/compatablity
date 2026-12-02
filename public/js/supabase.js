@@ -35,7 +35,7 @@ export async function signInOrCreate(address) {
   const email = normalise(address);
   const password = email;
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (!error && data?.user) return data.user;
+  if (!error && data?.user) return setUser(data.user);
   if (error && !/invalid login credentials/i.test(error.message || '')) throw error;
 
   // Wrong password or no account. Try to create the account with the same rule.
@@ -49,7 +49,14 @@ export async function signInOrCreate(address) {
   if (!created?.session) {
     throw new Error('Your account was created but needs email confirmation. Turn off "Confirm email" in Supabase under Authentication, then Providers, then Email.');
   }
-  return created.user;
+  return setUser(created.user);
+}
+
+// Records the signed-in user so currentUid() works straight after sign-in, before any auth event fires.
+function setUser(user) {
+  uid = user.id;
+  email = user.email || null;
+  return user;
 }
 
 // If this browser holds an anonymous account (created before email sign-in), returns its id. Otherwise null.
