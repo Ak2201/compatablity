@@ -587,6 +587,17 @@ async function showAcceptPage(code) {
   if (preview.isMember) return showHome();
   const host = preview.hostName || 'Someone';
   const full = preview.isFull;
+  // After sign-in through the link, connect straight away: no separate accept step.
+  // If that fails, the accept button below still shows.
+  if (!full) {
+    ctx.el.innerHTML = `<section class="card hero"><p class="lead">Connecting you to ${esc(host)}…</p></section>`;
+    try {
+      await acceptInvite(code);
+      return showHome();
+    } catch (err) {
+      console.error(err);
+    }
+  }
   ctx.el.innerHTML = `
     <section class="card hero">
       <div class="heart" aria-hidden="true">♡</div>
