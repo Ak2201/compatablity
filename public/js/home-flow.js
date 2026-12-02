@@ -24,7 +24,7 @@ import { mountTabbar, setTabbar, renderTogether, renderQuestions, renderMemories
 import { syncPresence, setSharePresence, isOnline } from './presence.js';
 import { renderPlay, render18Gate, renderRound } from './games/games-screens.js';
 import { GAMES } from './games/games.js';
-import { confirmAdult, startGameRound, getGameRound, submitGameAnswers, endGameRound, listOpenRounds, listRecentRounds, getGameConsent, watchGame, unwatchGame, announceChanged } from './games/games-api.js';
+import { confirmAdult, startGameRound, getGameRound, answerGameCard, endGameRound, listOpenRounds, listRecentRounds, getGameConsent, watchGame, unwatchGame, announceChanged } from './games/games-api.js';
 
 const BANK_QUESTIONS = { couple: QUESTIONS, friendship: FRIEND_QUESTIONS };
 
@@ -342,14 +342,14 @@ async function showRound(connectionId, gameKey, roundId) {
   renderRound(ctx.el, {
     round,
     game: GAMES[round.game] ? round.game : gameKey,
-    onAnswer: () => {},
-    onSubmit: async (answers) => {
+    onAnswer: async (cardId, value) => {
       try {
-        await submitGameAnswers(roundId, answers);
+        await answerGameCard(roundId, cardId, value);
         await announceChanged(roundId);
       } catch (err) {
-        // Already saved (for example from another tab): show the current state instead of an error.
-        if (!/already_submitted|round_closed|round_ended/i.test(String(err?.message || err))) throw err;
+        // Already saved (another tab, or the round moved on): show the current state. Other errors (such as
+        // not_your_turn) are shown on the card.
+        if (!/already_submitted|not_current_card|round_closed|round_ended/i.test(String(err?.message || err))) throw err;
       }
       await showRound(connectionId, gameKey, roundId);
     },

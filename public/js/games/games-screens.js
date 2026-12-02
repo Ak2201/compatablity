@@ -1,27 +1,11 @@
 // Screens for the Play tab: the adults-only gate, the list of games per connection, and one round.
 // Pure rendering. Each function fills `el` and reports taps through callbacks. Navigation and data live in home-flow.js.
-// Card text comes from the client bank (looked up by id). Answers are kept only in memory, never in localStorage.
+// Card text comes from the client bank (looked up by id). Answers are not stored on this device.
 import { GAMES } from './games.js';
 
 const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => (
   { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
 ));
-
-// Unsent answers for each open round, keyed by round id. Lives only as long as this page.
-const drafts = new Map();   // round id -> { answers: { [cardId]: value }, cursor: number }
-const draftFor = (roundId) => {
-  if (!drafts.has(roundId)) drafts.set(roundId, { answers: {}, cursor: 0 });
-  return drafts.get(roundId);
-};
-
-// Index of the next card without an answer, searching from `from` and wrapping. -1 when all are answered.
-function nextOpen(ids, answers, from = 0) {
-  for (let i = 0; i < ids.length; i += 1) {
-    const at = (from + i) % ids.length;
-    if (answers[ids[at]] === undefined) return at;
-  }
-  return -1;
-}
 
 /* ---------- 18+ gate ---------- */
 // onConfirm() is async and saves the confirmation. onBack() leaves the Play tab.
@@ -68,7 +52,7 @@ export function render18Gate(el, { onConfirm, onBack }) {
 }
 
 /* ---------- Play: pick a game with a connection ---------- */
-// connections: accepted ones ({ id, partnerName, nickname }). onOpen(connectionId, gameKey).
+
 const ROUND_STATUS = {
   open: 'In progress',
   revealed: 'Answers ready',
@@ -83,7 +67,7 @@ export function renderPlay(el, { connections = [], recent = {}, onOpen, onOpenRo
       <header class="sh-hero">
         <p class="sh-eyebrow">Play</p>
         <h1>Play together</h1>
-        <p class="sh-sub">Short rounds. You each answer in private, then you compare once you both finish.</p>
+        <p class="sh-sub">Short rounds. You take turns, card by card. Each card is shown once you have both answered.</p>
       </header>
       ${connections.length ? `
         <ul class="sh-list">
@@ -124,48 +108,56 @@ export function renderPlay(el, { connections = [], recent = {}, onOpen, onOpenRo
   });
 }
 
-/* ---------- One round ---------- */
-// round: get_game_round result. game: a key of GAMES or a registry entry.
+/* ---------- One round (turn-based) ---------- */
+// round: get_game_round result. Fields used:
+//   status ('open' | 'revealed' | 'ended'), round_id, round_no, current_index,
+//   my_turn (boolean), cards: [{ id, mine, partner, revealed }] (partner is null until both answered that card)
+// game: a key of GAMES or a registry entry.
 // Callbacks (all may be async):
-//   onAnswer(cardId, value)   after each tap, for the caller's own bookkeeping
-//   onSubmit(answers)         answers covers every card id in the round
+//   onAnswer(cardId, value)   sends my answer for the current card
 //   onStop()                  ends the round for both people
 //   onNext()                  starts the next round for this connection
 export function renderRound(el, args) {
-  const { round, onAnswer, onSubmit, onStop, onNext } = args;
+  const { round, onAnswer, onStop, onNext } = args;
   const g = typeof args.game === 'string' ? GAMES[args.game] : (args.game || GAMES[round.game]);
   const bank = new Map(g.cards.map((c) => [c.id, c]));
   const text = (id) => esc(bank.get(id)?.text ?? 'This card is no longer available.');
   const label = (v) => esc(g.labels[v] ?? v);
-  const ids = Array.isArray(round.card_ids) ? round.card_ids : [];
-  const total = ids.length;
-  const roundId = round.round_id;
+  const cards = Array.isArray(round.cards) ? round.cards : [];
+  const total = cards.length;
   const title = `${esc(g.title)} · Round ${esc(round.round_no ?? '')}`;
-
-  // Once the server holds my answers, the local draft is no longer needed.
-  if (round.me?.submitted) drafts.delete(roundId);
-  const draft = draftFor(roundId);
-  const mine = round.me?.submitted ? (round.me.answers || {}) : { ...(round.me?.answers || {}), ...draft.answers };
-  const partnerAnswers = round.partner?.answers ?? null;   // null until revealed
   const bind = (fn) => (...a) => { Promise.resolve().then(() => fn(...a)).catch((e) => showError(e)); };
-  const again = () => renderRound(el, args);
 
-  function showError() {
+  function showError(err) {
+    console.error(err);
     const box = el.querySelector('[data-error]');
     if (!box) return;
-    box.textContent = 'Something did not save. Check your connection and try again.';
+    box.textContent = /not_your_turn/.test(String(err?.message || err))
+      ? 'It is not your turn yet. Your partner answers this card first.'
+      : 'Something did not save. Check your connection and try again.';
     box.hidden = false;
   }
 
-  // Ended: stopped by either person.
+  const results = () => `
+    <ol class="sh-game-pairs">
+      ${cards.filter((c) => c.revealed).map((c) => `
+        <li class="sh-game-pair">
+          <p class="sh-game-q">${text(c.id)}</p>
+          <p class="sh-small">You: <strong>${label(c.mine)}</strong></p>
+          <p class="sh-small">Partner: <strong>${label(c.partner)}</strong></p>
+        </li>`).join('')}
+    </ol>`;
+
+  // Stopped by either person.
   if (round.status === 'ended') {
     el.innerHTML = `
       <div class="sh sh-game">
         <header class="sh-hero">
           <p class="sh-eyebrow">${title}</p>
           <h1>Round stopped</h1>
-          <p class="sh-sub">Nothing from this round is shared any more.</p>
+          <p class="sh-sub">The cards answered by both of you are still shown below.</p>
         </header>
+        ${results()}
         <div class="sh-actions">
           <button class="sh-btn sh-btn-primary" type="button" data-next>Start a new round</button>
         </div>
@@ -175,23 +167,16 @@ export function renderRound(el, args) {
     return;
   }
 
-  // Revealed: both answered. Show each card with both answers.
-  if (round.status === 'revealed' && partnerAnswers) {
+  // All ten cards answered by both: the results page.
+  if (round.status === 'revealed') {
     el.innerHTML = `
       <div class="sh sh-game">
         <header class="sh-hero">
           <p class="sh-eyebrow">${title}</p>
-          <h1>You both answered</h1>
+          <h1>You both finished</h1>
           <p class="sh-sub">Compare your answers, then start another round when you are ready.</p>
         </header>
-        <ol class="sh-game-pairs">
-          ${ids.map((id) => `
-            <li class="sh-game-pair">
-              <p class="sh-game-q">${text(id)}</p>
-              <p class="sh-small">You: <strong>${label(mine[id])}</strong></p>
-              <p class="sh-small">Partner: <strong>${label(partnerAnswers[id])}</strong></p>
-            </li>`).join('')}
-        </ol>
+        ${results()}
         <div class="sh-actions">
           <button class="sh-btn sh-btn-primary" type="button" data-next>Start a new round</button>
         </div>
@@ -201,97 +186,66 @@ export function renderRound(el, args) {
     return;
   }
 
-  const stopButton = `<button class="sh-btn sh-game-stop" type="button" data-stop>Stop this round</button>`;
-  const wireStop = () => el.querySelector('[data-stop]')?.addEventListener('click', bind(() => onStop?.()));
+  // Open: one card at a time, in turn.
+  const idx = Math.min(Math.max(round.current_index ?? 0, 0), Math.max(total - 1, 0));
+  const current = cards[idx];
+  const revealedCount = cards.filter((c) => c.revealed).length;
+  const pct = total ? Math.round((revealedCount / total) * 100) : 0;
+  const myTurn = round.my_turn === true;
+  const iAnswered = current?.mine != null;
 
-  // I have submitted: waiting for the partner.
-  if (round.me?.submitted) {
-    el.innerHTML = `
-      <div class="sh sh-game">
-        <header class="sh-hero">
-          <p class="sh-eyebrow">${title}</p>
-          <h1>Your answers are in</h1>
-          <p class="sh-sub">Waiting for your partner to finish. You will both see the answers together.</p>
-        </header>
-        <div class="sh-empty"><p>Nothing to do here until they are done.</p></div>
-        <div class="sh-actions">${stopButton}</div>
-        <p class="sh-game-err" data-error role="alert" hidden></p>
-      </div>`;
-    wireStop();
-    return;
-  }
-
-  // Answering: one card at a time.
-  const answered = ids.filter((id) => mine[id] !== undefined).length;
-  const allDone = total > 0 && answered === total;
-  let idx = draft.cursor;
-  if (idx < 0 || idx >= total) idx = 0;
-  if (!allDone && mine[ids[idx]] !== undefined) idx = Math.max(0, nextOpen(ids, mine, idx));
-  const pct = total ? Math.round((answered / total) * 100) : 0;
-  const current = ids[idx];
-  const chosen = current !== undefined ? mine[current] : undefined;
+  const turnText = myTurn
+    ? 'Your turn. Tap an answer for this card.'
+    : iAnswered
+      ? 'You answered. Waiting for your partner to answer this card.'
+      : 'Waiting for your partner to go first on this card.';
 
   el.innerHTML = `
     <div class="sh sh-game">
       <header class="sh-hero">
         <p class="sh-eyebrow">${title}</p>
-        <h1>${allDone ? 'All answered' : `Card ${idx + 1} of ${total}`}</h1>
-        <p class="sh-sub">${allDone ? 'Send your answers when you are ready. Your partner sees them once you both send.' : 'Tap an answer. You can skip any card.'}</p>
+        <h1>Card ${idx + 1} of ${total}</h1>
+        <p class="sh-sub">${esc(turnText)}</p>
       </header>
 
       <div class="sh-game-progress" role="progressbar" aria-label="Round progress"
-           aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${answered}">
+           aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${revealedCount}">
         <span style="width: ${pct}%"></span>
       </div>
-      <p class="sh-small">${answered} of ${total} answered</p>
+      <p class="sh-small">${revealedCount} of ${total} cards finished by both of you</p>
 
-      ${allDone ? '' : `
+      ${current ? `
       <section class="sh-game-card" aria-live="polite">
-        <p class="sh-game-q">${text(current)}</p>
-      </section>
+        <p class="sh-game-q">${text(current.id)}</p>
+      </section>` : ''}
+
+      ${myTurn ? `
       <div class="sh-game-answers" role="group" aria-label="Your answer">
         ${g.values.map((v) => `
-          <button class="sh-game-answer" type="button" data-value="${esc(v)}" aria-pressed="${chosen === v ? 'true' : 'false'}">${label(v)}</button>`).join('')}
-      </div>
-      <div class="sh-actions">
-        <button class="sh-btn" type="button" data-prev${idx > 0 ? '' : ' hidden'}>Previous card</button>
-      </div>`}
-
-      ${allDone ? `
-      <div class="sh-actions">
-        <button class="sh-btn sh-btn-primary" type="button" data-submit>Send my answers</button>
+          <button class="sh-game-answer" type="button" data-value="${esc(v)}">${label(v)}</button>`).join('')}
       </div>` : ''}
 
-      <div class="sh-actions">${stopButton}</div>
+      ${iAnswered && !myTurn ? `<p class="sh-small">Your answer: <strong>${label(current.mine)}</strong></p>` : ''}
+
+      ${results()}
+
+      <div class="sh-actions">
+        <button class="sh-btn sh-game-stop" type="button" data-stop>Stop this round</button>
+      </div>
       <p class="sh-game-err" data-error role="alert" hidden></p>
     </div>`;
 
   el.querySelectorAll('[data-value]').forEach((b) => {
-    b.addEventListener('click', () => {
-      if (current === undefined) return;
-      draft.answers[current] = b.dataset.value;
-      const nxt = nextOpen(ids, { ...mine, ...draft.answers }, idx + 1);
-      draft.cursor = nxt === -1 ? idx : nxt;
-      onAnswer?.(current, b.dataset.value);
-      again();
+    b.addEventListener('click', async () => {
+      el.querySelectorAll('[data-value]').forEach((x) => { x.disabled = true; });
+      try {
+        // The caller saves the answer and re-renders with fresh server state.
+        await onAnswer?.(current.id, b.dataset.value);
+      } catch (err) {
+        el.querySelectorAll('[data-value]').forEach((x) => { x.disabled = false; });
+        showError(err);
+      }
     });
   });
-  el.querySelector('[data-prev]')?.addEventListener('click', () => {
-    draft.cursor = Math.max(0, idx - 1);
-    again();
-  });
-  el.querySelector('[data-submit]')?.addEventListener('click', async (e) => {
-    const btn = e.currentTarget;
-    btn.disabled = true;
-    const answers = {};
-    for (const id of ids) answers[id] = mine[id];
-    try {
-      await onSubmit?.(answers);
-    } catch (err) {
-      console.error(err);
-      btn.disabled = false;
-      showError(err);
-    }
-  });
-  wireStop();
+  el.querySelector('[data-stop]')?.addEventListener('click', bind(() => onStop?.()));
 }

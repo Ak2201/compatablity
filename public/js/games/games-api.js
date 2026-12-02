@@ -19,6 +19,13 @@ export async function startGameRound(connectionId, game) {
 
 // answers maps every card id in the round to a value from the game's values list.
 // Returns { status }.
+// Answers the current card. The server checks whose turn it is and that the card is current.
+export async function answerGameCard(roundId, cardId, value) {
+  const { data, error } = await supabase.rpc('answer_game_card', { p_round: roundId, p_card: cardId, p_value: value });
+  if (error) throw error;
+  return data;
+}
+
 export async function submitGameAnswers(roundId, answers) {
   const { data, error } = await supabase.rpc('submit_game_answers', { p_round: roundId, p_answers: answers });
   if (error) throw error;
