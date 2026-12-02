@@ -122,6 +122,6 @@ test('game registry: every value has a label and each bank has unique ids', () =
     const cardIds = game.cards.map((c) => c.id);
     assert.equal(new Set(cardIds).size, cardIds.length, `${key} card ids must be unique`);
   }
-  assert.deepEqual(GAMES.intimate.values, ['yes', 'maybe', 'no', 'skip']);
+  assert.deepEqual(GAMES.intimate.values, ['a', 'b']);
   assert.deepEqual(GAMES.never_have_i_ever.values, ['have', 'never', 'skip']);
 });

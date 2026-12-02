@@ -8,8 +8,9 @@ export const GAMES = {
     title: 'Intimate',
     kind: 'adults',
     cards: INTIMATE_CARDS,
-    values: ['yes', 'maybe', 'no', 'skip'],
-    labels: { yes: 'Yes', maybe: 'Maybe', no: 'Not for me', skip: 'Skip' },
+    // Each card has two choices, stored as 'a' (options[0]) or 'b' (options[1]). No skip.
+    values: ['a', 'b'],
+    labels: { a: 'Option A', b: 'Option B' },
   },
   never_have_i_ever: {
     title: 'Never have I ever',

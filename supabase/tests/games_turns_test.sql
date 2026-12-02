@@ -79,19 +79,19 @@ begin
   -- ---- order: the partner cannot go first ----
   perform pg_temp.as_user(b);
   perform pg_temp.check_error('turn: partner cannot answer before the host (not_your_turn)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'yes'), 'not_your_turn');
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'a'), 'not_your_turn');
 
   -- ---- only the current card can be answered ----
   perform pg_temp.as_user(a);
   perform pg_temp.check_error('turn: a card that is not current is refused (not_current_card)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[2], 'yes'), 'not_current_card');
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[2], 'a'), 'not_current_card');
   perform pg_temp.check_error('turn: a bad value is refused (bad_answer)',
     format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'banana'), 'bad_answer');
 
   -- ---- privacy: the host's answer is hidden from the partner until the partner answers ----
-  perform public.answer_game_card(v_rnd, v_cards[1], 'maybe');
+  perform public.answer_game_card(v_rnd, v_cards[1], 'b');
   perform pg_temp.check_error('turn: host cannot answer the same card twice (already_submitted)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'yes'), 'already_submitted');
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'a'), 'already_submitted');
 
   perform pg_temp.as_user(b);
   v_g := public.get_game_round(v_rnd);
@@ -100,18 +100,18 @@ begin
     v_g->'cards'->0->>'partner', null::text);
 
   -- ---- partner answers: the card reveals to both and the round moves on ----
-  perform public.answer_game_card(v_rnd, v_cards[1], 'no');
+  perform public.answer_game_card(v_rnd, v_cards[1], 'b');
   v_g := public.get_game_round(v_rnd);
   perform pg_temp.check_eq('turn: round moves to card 2 after both answered', (v_g->>'current_index')::int, 1);
   perform pg_temp.check_eq('results: card 1 shows the host answer to the partner once both answered',
-    v_g->'cards'->0->>'partner', 'maybe');
+    v_g->'cards'->0->>'partner', 'b');
 
   -- ---- finish all ten cards: the round reveals ----
   perform pg_temp.as_user(a);
   for v_i in 2..10 loop
-    perform public.answer_game_card(v_rnd, v_cards[v_i], 'yes');
+    perform public.answer_game_card(v_rnd, v_cards[v_i], 'a');
     perform pg_temp.as_user(b);
-    perform public.answer_game_card(v_rnd, v_cards[v_i], 'no');
+    perform public.answer_game_card(v_rnd, v_cards[v_i], 'b');
     perform pg_temp.as_user(a);
   end loop;
 
@@ -130,7 +130,7 @@ begin
   perform pg_temp.check_error('stranger: cannot read a round (not_member)',
     format('select public.get_game_round(%L)', v_rnd), 'not_member');
   perform pg_temp.check_error('stranger: cannot answer (not_member)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'yes'), 'not_member');
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'a'), 'not_member');
 end
 $t$;
 

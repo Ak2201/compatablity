@@ -45,3 +45,12 @@ test('every intimate card is a short question under 20 words', () => {
     assert.ok(card.text.trim().endsWith('?'), `${card.id} should be a question`);
   }
 });
+
+test('every intimate card has exactly two distinct, non-empty options', () => {
+  for (const card of INTIMATE_CARDS) {
+    assert.ok(Array.isArray(card.options), `${card.id} must have options`);
+    assert.equal(card.options.length, 2, `${card.id} must have exactly two options`);
+    assert.ok(card.options.every((o) => typeof o === 'string' && o.trim().length > 0), `${card.id} options must be non-empty`);
+    assert.notEqual(card.options[0], card.options[1], `${card.id} options must differ`);
+  }
+});

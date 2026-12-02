@@ -22,7 +22,7 @@ export function render18Gate(el, { onConfirm, onBack }) {
           <input type="checkbox" data-age>
           <span>I am 18 or older, and I want to play these games with my partner.</span>
         </label>
-        <p class="sh-small">Cards ask about preferences, comfort and boundaries. You can skip any card, and stop a round at any time.</p>
+        <p class="sh-small">Cards ask about preferences, comfort and boundaries. Each card has two choices, and you can stop a round at any time.</p>
         <p class="sh-game-err" data-error role="alert" hidden></p>
         <div class="sh-actions">
           <button class="sh-btn sh-btn-primary" type="button" data-confirm disabled>Continue</button>
@@ -122,7 +122,20 @@ export function renderRound(el, args) {
   const g = typeof args.game === 'string' ? GAMES[args.game] : (args.game || GAMES[round.game]);
   const bank = new Map(g.cards.map((c) => [c.id, c]));
   const text = (id) => esc(bank.get(id)?.text ?? 'This card is no longer available.');
-  const label = (v) => esc(g.labels[v] ?? v);
+  // Two-choice cards show their own wording: 'a' is options[0], 'b' is options[1]. Other games use g.labels.
+  const label = (v, cardId) => {
+    const opts = cardId ? bank.get(cardId)?.options : null;
+    if (opts) {
+      if (v === 'a') return esc(opts[0]);
+      if (v === 'b') return esc(opts[1]);
+    }
+    return esc(g.labels[v] ?? v);
+  };
+  const choicesFor = (cardId) => {
+    const opts = cardId ? bank.get(cardId)?.options : null;
+    if (opts) return [['a', opts[0]], ['b', opts[1]]];
+    return g.values.map((v) => [v, g.labels[v] ?? v]);
+  };
   const cards = Array.isArray(round.cards) ? round.cards : [];
   const total = cards.length;
   const title = `${esc(g.title)} · Round ${esc(round.round_no ?? '')}`;
@@ -143,8 +156,8 @@ export function renderRound(el, args) {
       ${cards.filter((c) => c.revealed).map((c) => `
         <li class="sh-game-pair">
           <p class="sh-game-q">${text(c.id)}</p>
-          <p class="sh-small">You: <strong>${label(c.mine)}</strong></p>
-          <p class="sh-small">Partner: <strong>${label(c.partner)}</strong></p>
+          <p class="sh-small">You: <strong>${label(c.mine, c.id)}</strong></p>
+          <p class="sh-small">Partner: <strong>${label(c.partner, c.id)}</strong></p>
         </li>`).join('')}
     </ol>`;
 
@@ -221,11 +234,11 @@ export function renderRound(el, args) {
 
       ${myTurn ? `
       <div class="sh-game-answers" role="group" aria-label="Your answer">
-        ${g.values.map((v) => `
-          <button class="sh-game-answer" type="button" data-value="${esc(v)}">${label(v)}</button>`).join('')}
+        ${choicesFor(current.id).map(([v, t]) => `
+          <button class="sh-game-answer" type="button" data-value="${esc(v)}">${esc(t)}</button>`).join('')}
       </div>` : ''}
 
-      ${iAnswered && !myTurn ? `<p class="sh-small">Your answer: <strong>${label(current.mine)}</strong></p>` : ''}
+      ${iAnswered && !myTurn ? `<p class="sh-small">Your answer: <strong>${label(current.mine, current.id)}</strong></p>` : ''}
 
       ${results()}
 
