@@ -199,48 +199,56 @@ export function renderRound(el, args) {
     return;
   }
 
-  // Open: one card at a time, in turn.
-  const idx = Math.min(Math.max(round.current_index ?? 0, 0), Math.max(total - 1, 0));
-  const current = cards[idx];
+  // Open: both people answer any card, in any order. Each card shows its own choices until I answer it.
+  // My partner's answer for a card appears only once I have answered that card (and they have answered it).
   const revealedCount = cards.filter((c) => c.revealed).length;
+  const answeredByMe = cards.filter((c) => c.mine != null).length;
   const pct = total ? Math.round((revealedCount / total) * 100) : 0;
-  const myTurn = round.my_turn === true;
-  const iAnswered = current?.mine != null;
 
-  const turnText = myTurn
-    ? 'Your turn. Tap an answer for this card.'
-    : iAnswered
-      ? 'You answered. Waiting for your partner to answer this card.'
-      : 'Waiting for your partner to go first on this card.';
+  const cardBlock = (c, n) => {
+    const head = `<p class="sh-small">Card ${n} of ${total}</p><p class="sh-game-q">${text(c.id)}</p>`;
+    if (c.revealed) {
+      return `
+        <li class="sh-game-pair">
+          ${head}
+          <p class="sh-small">You: <strong>${label(c.mine, c.id)}</strong></p>
+          <p class="sh-small">Partner: <strong>${label(c.partner, c.id)}</strong></p>
+        </li>`;
+    }
+    if (c.mine != null) {
+      return `
+        <li class="sh-game-pair">
+          ${head}
+          <p class="sh-small">You answered: <strong>${label(c.mine, c.id)}</strong>. Waiting for your partner to answer this card.</p>
+        </li>`;
+    }
+    return `
+      <li class="sh-game-pair" data-card="${esc(c.id)}">
+        ${head}
+        <div class="sh-game-answers" role="group" aria-label="Your answer for card ${n}">
+          ${choicesFor(c.id).map(([v, t]) => `
+            <button class="sh-game-answer" type="button" data-value="${esc(v)}" data-card-id="${esc(c.id)}">${esc(t)}</button>`).join('')}
+        </div>
+      </li>`;
+  };
 
   el.innerHTML = `
     <div class="sh sh-game">
       <header class="sh-hero">
         <p class="sh-eyebrow">${title}</p>
-        <h1>Card ${idx + 1} of ${total}</h1>
-        <p class="sh-sub">${esc(turnText)}</p>
+        <h1>Answer any card</h1>
+        <p class="sh-sub">Answer in any order. You see your partner's answer for a card once you have answered that card.</p>
       </header>
 
       <div class="sh-game-progress" role="progressbar" aria-label="Round progress"
            aria-valuemin="0" aria-valuemax="${total}" aria-valuenow="${revealedCount}">
         <span style="width: ${pct}%"></span>
       </div>
-      <p class="sh-small">${revealedCount} of ${total} cards finished by both of you</p>
+      <p class="sh-small">${answeredByMe} of ${total} answered by you · ${revealedCount} finished by both of you</p>
 
-      ${current ? `
-      <section class="sh-game-card" aria-live="polite">
-        <p class="sh-game-q">${text(current.id)}</p>
-      </section>` : ''}
-
-      ${myTurn ? `
-      <div class="sh-game-answers" role="group" aria-label="Your answer">
-        ${choicesFor(current.id).map(([v, t]) => `
-          <button class="sh-game-answer" type="button" data-value="${esc(v)}">${esc(t)}</button>`).join('')}
-      </div>` : ''}
-
-      ${iAnswered && !myTurn ? `<p class="sh-small">Your answer: <strong>${label(current.mine, current.id)}</strong></p>` : ''}
-
-      ${results()}
+      <ol class="sh-game-pairs">
+        ${cards.map((c, i) => cardBlock(c, i + 1)).join('')}
+      </ol>
 
       <div class="sh-actions">
         <button class="sh-btn sh-game-stop" type="button" data-stop>Stop this round</button>
@@ -250,10 +258,11 @@ export function renderRound(el, args) {
 
   el.querySelectorAll('[data-value]').forEach((b) => {
     b.addEventListener('click', async () => {
+      const cardId = b.dataset.cardId;
       el.querySelectorAll('[data-value]').forEach((x) => { x.disabled = true; });
       try {
         // The caller saves the answer and re-renders with fresh server state.
-        await onAnswer?.(current.id, b.dataset.value);
+        await onAnswer?.(cardId, b.dataset.value);
       } catch (err) {
         el.querySelectorAll('[data-value]').forEach((x) => { x.disabled = false; });
         showError(err);

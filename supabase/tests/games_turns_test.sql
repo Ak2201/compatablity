@@ -1,4 +1,4 @@
--- Turn-based rounds (migration 0017). Runs in a transaction, rolled back.
+-- Free-order rounds (migrations 0017 to 0019). Runs in a transaction, rolled back.
 --   docker exec -i supabase_db_comptabality_test psql -U postgres -d postgres -v ON_ERROR_STOP=1 -q < supabase/tests/games_turns_test.sql
 
 begin;
@@ -76,48 +76,48 @@ begin
   v_rnd   := (v_g->>'round_id')::uuid;
   v_cards := array(select jsonb_array_elements_text(v_g->'card_ids'));
 
-  -- ---- order: the partner cannot go first ----
+  -- ---- any order: the partner may answer first ----
   perform pg_temp.as_user(b);
-  perform pg_temp.check_error('turn: partner cannot answer before the host (not_your_turn)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'a'), 'not_your_turn');
+  perform public.answer_game_card(v_rnd, v_cards[1], 'a');
+  perform pg_temp.check_eq('order: partner can answer first', 1, 1);
 
-  -- ---- only the current card can be answered ----
+  -- ---- privacy: the host cannot see the partner's answer until the host answers that card ----
   perform pg_temp.as_user(a);
-  perform pg_temp.check_error('turn: a card that is not current is refused (not_current_card)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[2], 'a'), 'not_current_card');
-  perform pg_temp.check_error('turn: a bad value is refused (bad_answer)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'banana'), 'bad_answer');
-
-  -- ---- privacy: the host's answer is hidden from the partner until the partner answers ----
-  perform public.answer_game_card(v_rnd, v_cards[1], 'b');
-  perform pg_temp.check_error('turn: host cannot answer the same card twice (already_submitted)',
-    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[1], 'a'), 'already_submitted');
-
-  perform pg_temp.as_user(b);
   v_g := public.get_game_round(v_rnd);
-  perform pg_temp.check_eq('turn: partner is told it is their turn after the host answers', (v_g->>'my_turn')::boolean, true);
-  perform pg_temp.check_eq('privacy: partner cannot see the host answer before answering',
+  perform pg_temp.check_eq('privacy: host sees no partner answer before answering card 1',
     v_g->'cards'->0->>'partner', null::text);
 
-  -- ---- partner answers: the card reveals to both and the round moves on ----
-  perform public.answer_game_card(v_rnd, v_cards[1], 'b');
+  -- ---- host answers card 1 out of sequence too (card 5 first) ----
+  perform public.answer_game_card(v_rnd, v_cards[1], 'a');
+  perform public.answer_game_card(v_rnd, v_cards[5], 'b');
   v_g := public.get_game_round(v_rnd);
-  perform pg_temp.check_eq('turn: round moves to card 2 after both answered', (v_g->>'current_index')::int, 1);
-  perform pg_temp.check_eq('results: card 1 shows the host answer to the partner once both answered',
-    v_g->'cards'->0->>'partner', 'b');
+  perform pg_temp.check_eq('reveal: card 1 shows the partner answer once the host answers it',
+    v_g->'cards'->0->>'partner', 'a');
+  perform pg_temp.check_eq('reveal: card 5 is not revealed yet (partner has not answered it)',
+    (v_g->'cards'->4->>'revealed')::boolean, false);
 
-  -- ---- finish all ten cards: the round reveals ----
-  perform pg_temp.as_user(a);
+  -- ---- only cards in this round, valid values, no double answers ----
+  perform pg_temp.check_error('card: a card that is not in the round is refused (not_in_round)',
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, 'in-999', 'a'), 'not_in_round');
+  perform pg_temp.check_error('value: an old value is refused (bad_answer)',
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[2], 'yes'), 'bad_answer');
+  perform pg_temp.check_error('value: a skip is refused for intimate cards (bad_answer)',
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[2], 'skip'), 'bad_answer');
+  perform pg_temp.check_error('answer: the same card twice is refused (already_submitted)',
+    format('select public.answer_game_card(%L, %L, %L)', v_rnd, v_cards[5], 'a'), 'already_submitted');
+
+  -- ---- everyone answers every card, in any order: the round reveals at the end ----
+  perform pg_temp.as_user(b);
   for v_i in 2..10 loop
-    perform public.answer_game_card(v_rnd, v_cards[v_i], 'a');
-    perform pg_temp.as_user(b);
     perform public.answer_game_card(v_rnd, v_cards[v_i], 'b');
-    perform pg_temp.as_user(a);
   end loop;
-
+  perform pg_temp.as_user(a);
+  for v_i in 1..10 loop
+    if v_i <> 1 and v_i <> 5 then perform public.answer_game_card(v_rnd, v_cards[v_i], 'a'); end if;
+  end loop;
   perform pg_temp.as_admin();
   select status into v_st from public.game_rounds where id = v_rnd;
-  perform pg_temp.check_eq('turn: the round is revealed after the 10th card', v_st, 'revealed');
+  perform pg_temp.check_eq('reveal: the round is revealed once every card is answered by both', v_st, 'revealed');
 
   perform pg_temp.as_user(b);
   v_g := public.get_game_round(v_rnd);
