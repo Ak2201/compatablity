@@ -98,6 +98,14 @@ button, input, textarea { font: inherit; color: inherit; }
 .pill {
   font-size: 12px; padding: 6px 10px; border-radius: 999px;
   background: var(--surface-2); color: var(--ink-soft); border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.topbar-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.brand { min-width: 0; white-space: nowrap; }
+/* Phones: keep Back and the brand on one line. The "Draft saved" note is shown on larger screens. */
+@media (max-width: 480px) {
+  .topbar-right .pill { display: none; }
+  .topbar { gap: 8px; }
 }
 
 /* ---------- Layout ---------- */
