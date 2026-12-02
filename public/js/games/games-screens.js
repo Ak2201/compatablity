@@ -153,7 +153,7 @@ export function renderRound(el, args) {
 
   const results = () => `
     <ol class="sh-game-pairs">
-      ${cards.filter((c) => c.revealed).map((c) => `
+      ${cards.filter((c) => c.revealed).slice().reverse().map((c) => `
         <li class="sh-game-pair">
           <p class="sh-game-q">${text(c.id)}</p>
           <p class="sh-small">You: <strong>${label(c.mine, c.id)}</strong></p>
