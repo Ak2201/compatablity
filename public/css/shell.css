@@ -244,3 +244,9 @@ body.has-tabbar main { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0
 .sh-game-err { margin: 0; font-size: 14px; color: var(--ink); }
 .sh-game-err[hidden] { display: none; }
 @media (min-width: 560px) { .sh-game-answers { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); } }
+
+/* Game invitation: a dialog that appears wherever the partner is in the app. */
+.gm-invite-overlay { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: 16px; background: rgba(20, 10, 14, .55); }
+.gm-invite { width: min(420px, 100%); padding: 24px 22px; border-radius: 24px; background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); display: grid; gap: 12px; animation: rise .3s ease both; }
+.gm-invite h2 { font-family: "Fraunces", Georgia, serif; font-size: 22px; line-height: 1.2; margin: 0; color: var(--ink); }
+@media (prefers-reduced-motion: reduce) { .gm-invite { animation: none; } }

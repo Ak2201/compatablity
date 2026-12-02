@@ -24,7 +24,7 @@ import { mountTabbar, setTabbar, renderTogether, renderQuestions, renderMemories
 import { syncPresence, setSharePresence, isOnline } from './presence.js';
 import { renderPlay, render18Gate, renderRound } from './games/games-screens.js';
 import { GAMES } from './games/games.js';
-import { confirmAdult, startGameRound, getGameRound, answerGameCard, endGameRound, listOpenRounds, listRecentRounds, getGameConsent, watchGame, unwatchGame, announceChanged } from './games/games-api.js';
+import { confirmAdult, startGameRound, getGameRound, answerGameCard, endGameRound, listOpenRounds, listRecentRounds, getGameConsent, watchGame, unwatchGame, announceChanged, syncInvites, sendInvite } from './games/games-api.js';
 
 const BANK_QUESTIONS = { couple: QUESTIONS, friendship: FRIEND_QUESTIONS };
 
@@ -45,6 +45,8 @@ async function load() {
   const uid = currentUid();
   const mine = await loadMyProfileAnswers(uid);
   const conns = await listConnectionsV2();
+  // Listen for game invitations from every accepted partner, wherever the person is in the app.
+  syncInvites(conns.filter((c) => c.accepted), (payload, connId) => showInviteDialog(payload, connId));
   const entries = [];
   const pairs = {};   // connection id -> { couple: {mine, theirs}, friendship: {mine, theirs} }
   for (const c of conns) {
@@ -307,7 +309,36 @@ async function openRound(connectionId, gameKey) {
     ctx.el.querySelector('#round-retry')?.addEventListener('click', () => openRound(connectionId, gameKey));
     return;
   }
+  // Tell the partner, so they get the invitation dialog.
+  await sendInvite(connectionId, { round_id: started.round_id, game: gameKey, from: ctx.profile?.display_name || 'Your partner' });
   return enterRound(connectionId, gameKey, started.round_id);
+}
+
+// The partner's invitation: join now, or later from the Play list.
+function showInviteDialog(payload, connectionId) {
+  const game = GAMES[payload?.game];
+  if (!payload?.round_id || !game) return;
+  if (document.querySelector('.gm-invite-overlay')) return;   // one invitation at a time
+  const overlay = document.createElement('div');
+  overlay.className = 'gm-invite-overlay';
+  overlay.innerHTML = `
+    <div class="gm-invite" role="dialog" aria-modal="true" aria-labelledby="gm-invite-title">
+      <p class="sh-eyebrow">Invitation</p>
+      <h2 id="gm-invite-title">${esc(payload.from || 'Your partner')} invited you to play ${esc(game.title)}</h2>
+      <p class="sh-small">Answer in any order. You see each answer once you have answered that card.</p>
+      <div class="sh-actions">
+        <button class="sh-btn sh-btn-primary" type="button" data-join>Join the game</button>
+        <button class="sh-btn" type="button" data-later>Not now</button>
+      </div>
+    </div>`;
+  document.body.appendChild(overlay);
+  const close = () => overlay.remove();
+  overlay.querySelector('[data-later]').addEventListener('click', close);
+  overlay.querySelector('[data-join]').addEventListener('click', () => {
+    close();
+    setTabbar(false);
+    enterRound(connectionId, payload.game, payload.round_id);
+  });
 }
 
 // Opens a round (open or revealed) and keeps it live while it is on screen.
@@ -360,6 +391,7 @@ async function showRound(connectionId, gameKey, roundId) {
     },
     onNext: async () => {
       const next = await startGameRound(connectionId, gameKey);
+      await sendInvite(connectionId, { round_id: next.round_id, game: gameKey, from: ctx.profile?.display_name || 'Your partner' });
       liveRound = { connectionId: String(connectionId), gameKey, roundId: next.round_id };
       await announceChanged(next.round_id);
       await showRound(connectionId, gameKey, next.round_id);

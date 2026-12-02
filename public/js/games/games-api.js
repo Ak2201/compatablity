@@ -102,3 +102,40 @@ export async function announceChanged(roundId) {
     console.error(err);   // the partner still sees the change on their next refresh
   }
 }
+
+/* ---------- invites: a partner hears about a new round, wherever they are in the app ---------- */
+// One channel per accepted connection, named invite:<connectionId>. The starter sends 'invite' with
+// { round_id, game, from } (no answers). Each person's app listens on every accepted connection.
+const inviteChannels = new Map();   // connection id -> channel
+
+// Keeps one listener per accepted connection and removes the rest. onInvite(payload, connectionId) runs
+// when a partner starts a round.
+export function syncInvites(connections, onInvite) {
+  const wanted = new Set(connections.map((c) => String(c.id)));
+  for (const [id, ch] of inviteChannels) {
+    if (!wanted.has(id)) {
+      try { supabase.removeChannel(ch); } catch { /* already gone */ }
+      inviteChannels.delete(id);
+    }
+  }
+  for (const c of connections) {
+    const id = String(c.id);
+    if (inviteChannels.has(id)) continue;
+    const channel = supabase
+      .channel(`invite:${id}`, { config: { broadcast: { self: false } } })
+      .on('broadcast', { event: 'invite' }, ({ payload }) => onInvite?.(payload || {}, id))
+      .subscribe();
+    inviteChannels.set(id, channel);
+  }
+}
+
+// Tells the partner that a round has started. Sends only the round id, the game and the starter's first name.
+export async function sendInvite(connectionId, payload) {
+  const channel = inviteChannels.get(String(connectionId));
+  if (!channel) return;
+  try {
+    await channel.send({ type: 'broadcast', event: 'invite', payload });
+  } catch (err) {
+    console.error(err);   // the partner still sees the round in their Play list
+  }
+}
