@@ -10,7 +10,7 @@ const svg = (body) =>
 
 export const TAB_ICON = {
   home: svg('<path d="M4 11.2 12 4.5l8 6.7"/><path d="M6.5 10v9.5h11V10"/>'),
-  chat: svg('<path d="M4.5 6.5h15v9.5h-8.2L7 19.2v-3.2H4.5z"/>'),
+  play: svg('<rect x="3.8" y="3.8" width="16.4" height="16.4" rx="4"/><circle cx="8.6" cy="8.6" r="1.1"/><circle cx="15.4" cy="15.4" r="1.1"/><circle cx="12" cy="12" r="1.1"/>'),
   questions: svg('<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.4 2.3c-.6.3-1 .8-1 1.5v.4"/><path d="M12 17.3v.1"/>'),
   memories: svg('<rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="m4.5 16 4.5-4.5 3.5 3.5 2.5-2.5 4.5 4.5"/>'),
   me: svg('<circle cx="12" cy="8.5" r="3.6"/><path d="M4.8 20c.9-3.6 3.7-5.6 7.2-5.6s6.3 2 7.2 5.6"/>'),
@@ -18,7 +18,7 @@ export const TAB_ICON = {
 
 export const TABS = [
   { key: 'home', label: 'Home' },
-  { key: 'chat', label: 'Chat' },
+  { key: 'play', label: 'Play' },
   { key: 'questions', label: 'Questions' },
   { key: 'memories', label: 'Memories' },
   { key: 'me', label: 'Me' },

@@ -20,8 +20,11 @@ import { renderSelfEditor, renderSelfReport } from './self-screens.js';
 import { selfProfile, compareSelf } from './self-profile.js';
 import { renderWellbeingEditor, renderWellbeingView } from './wellbeing-screens.js';
 import { wellbeingSummary } from './wellbeing-profile.js';
-import { mountTabbar, setTabbar, renderTogether, renderQuestions, renderMemories, renderChat, presenceShared, paintPresence } from './shell.js';
+import { mountTabbar, setTabbar, renderTogether, renderQuestions, renderMemories, presenceShared, paintPresence } from './shell.js';
 import { syncPresence, setSharePresence, isOnline } from './presence.js';
+import { renderPlay, render18Gate, renderRound } from './games/games-screens.js';
+import { GAMES } from './games/games.js';
+import { confirmAdult, startGameRound, getGameRound, submitGameAnswers, endGameRound, listOpenRounds, watchGame, unwatchGame, announceChanged } from './games/games-api.js';
 
 const BANK_QUESTIONS = { couple: QUESTIONS, friendship: FRIEND_QUESTIONS };
 
@@ -178,6 +181,7 @@ export async function showHome(extra = {}) {
 
 // The five tabs. Each one is a navigation root, so Back never leaves the tab you are on.
 export async function showTab(key = 'home', extra = {}) {
+  if (key !== 'play') { unwatchGame(); liveRound = null; }
   navRoot(`tab:${key}`, () => showTab(key));
   mountTabbar(onTabTap);
   setTabbar(true, key);
@@ -209,7 +213,7 @@ export async function showTab(key = 'home', extra = {}) {
     return;
   }
 
-  if (key === 'chat') return renderChat(ctx.el);
+  if (key === 'play') return showPlay(data);
 
   if (key === 'questions') {
     return renderQuestions(ctx.el, {
@@ -239,6 +243,110 @@ export async function showTab(key = 'home', extra = {}) {
 
   // Me: profile, self-test, wellbeing, guides and data controls, shown without the inner tab strip.
   return renderHome(ctx.el, homeOptions(data, { ...extra, tab: 'me', onlyTab: true }));
+}
+
+/* ---------- Play: adults-only gate, then the games for each connection ---------- */
+// game_consent cannot be read by the client (no read function), so the gate is shown again after a reload.
+// confirm_adult is idempotent, so confirming again is harmless. The server still refuses rounds without consent.
+let adultConfirmed = false;
+let liveRound = null;   // { connectionId, gameKey, roundId } for the round on screen
+
+const looksLikeConsentError = (err) => /consent|adult|not_confirmed/i.test(String(err?.message || err?.details || ''));
+const partnerNotConfirmed = (err) => /partner_not_confirmed/i.test(String(err?.message || err?.details || ''));
+
+function showPlay(data) {
+  unwatchGame();
+  liveRound = null;
+  if (!adultConfirmed) {
+    setTabbar(true, 'play');
+    return render18Gate(ctx.el, {
+      onConfirm: async () => {
+        await confirmAdult();
+        adultConfirmed = true;
+        showTab('play');
+      },
+      onBack: () => showTab('home'),
+    });
+  }
+  const accepted = data.conns.filter((c) => c.accepted);
+  renderPlay(ctx.el, { connections: accepted, onOpen: (id, game) => openRound(id, game) });
+}
+
+async function openRound(connectionId, gameKey) {
+  if (!GAMES[gameKey]) return;
+  setTabbar(false);
+  let started;
+  try {
+    started = await startGameRound(connectionId, gameKey);
+  } catch (err) {
+    console.error(err);
+    if (partnerNotConfirmed(err)) {
+      ctx.el.innerHTML = `<section class="card"><p class="lead">Your partner has not confirmed 18+ yet. They need to open Play and confirm before you can start a round.</p><div class="btn-row"><button class="btn btn-primary" id="round-back">Back to Play</button></div></section>`;
+      ctx.el.querySelector('#round-back')?.addEventListener('click', () => showTab('play'));
+      return;
+    }
+    if (looksLikeConsentError(err)) {
+      adultConfirmed = false;
+      return showTab('play');
+    }
+    ctx.el.innerHTML = `<section class="card"><p class="lead">That round did not start. Check your connection and try again.</p><div class="btn-row"><button class="btn btn-primary" id="round-retry">Try again</button></div></section>`;
+    ctx.el.querySelector('#round-retry')?.addEventListener('click', () => openRound(connectionId, gameKey));
+    return;
+  }
+  const roundId = started.round_id;
+  liveRound = { connectionId: String(connectionId), gameKey, roundId };
+  watchGame(connectionId, async (changedId) => {
+    if (!liveRound) return;
+    // The partner started a new round: move to the open one for this game, if there is one.
+    if (changedId && changedId !== liveRound.roundId) {
+      try {
+        const open = (await listOpenRounds(liveRound.connectionId)).find((r) => r.game === liveRound.gameKey);
+        if (open) liveRound = { ...liveRound, roundId: open.id };
+      } catch (err) { console.error(err); }
+    }
+    showRound(liveRound.connectionId, liveRound.gameKey, liveRound.roundId);
+  });
+  await showRound(connectionId, gameKey, roundId);
+}
+
+async function showRound(connectionId, gameKey, roundId) {
+  navSet(`game:${roundId}`, () => showRound(connectionId, gameKey, roundId));
+  setTabbar(false);
+  let round;
+  try {
+    round = await getGameRound(roundId);
+  } catch (err) {
+    console.error(err);
+    ctx.el.innerHTML = `<section class="card"><p class="lead">We could not load this round. Check your connection and try again.</p><div class="btn-row"><button class="btn btn-primary" id="round-retry">Try again</button></div></section>`;
+    ctx.el.querySelector('#round-retry')?.addEventListener('click', () => showRound(connectionId, gameKey, roundId));
+    return;
+  }
+  renderRound(ctx.el, {
+    round,
+    game: GAMES[round.game] ? round.game : gameKey,
+    onAnswer: () => {},
+    onSubmit: async (answers) => {
+      try {
+        await submitGameAnswers(roundId, answers);
+        await announceChanged(roundId);
+      } catch (err) {
+        // Already saved (for example from another tab): show the current state instead of an error.
+        if (!/already_submitted|round_closed|round_ended/i.test(String(err?.message || err))) throw err;
+      }
+      await showRound(connectionId, gameKey, roundId);
+    },
+    onStop: async () => {
+      await endGameRound(roundId);
+      await announceChanged(roundId);
+      await showRound(connectionId, gameKey, roundId);
+    },
+    onNext: async () => {
+      const next = await startGameRound(connectionId, gameKey);
+      liveRound = { connectionId: String(connectionId), gameKey, roundId: next.round_id };
+      await announceChanged(next.round_id);
+      await showRound(connectionId, gameKey, next.round_id);
+    },
+  });
 }
 
 function onTabTap(key) {
